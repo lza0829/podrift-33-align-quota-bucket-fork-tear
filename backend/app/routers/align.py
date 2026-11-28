@@ -1,17 +1,15 @@
 from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
-from app.services import quota_bucket_veil
-from app.services import quota_bucket_veil_panel
-from app.services import quota_bucket_veil_ledger
 
 from app.db import db
 from app.services.common import rows
-from app.services.overage import read_state
+from app.services.quota_align import evaluate_quota_alignment
 
 router = APIRouter(tags=["对读屏"])
 
 
-def _surface_align_impl(
+@router.get("/对读")
+def align_view(
     arm: str | None = None,
     source: str | None = None,
     truth_source: str | None = None,
@@ -35,12 +33,15 @@ def _surface_align_impl(
                 """
             )
         )
-        quota = dict(conn.execute("SELECT * FROM quotas WHERE id=1").fetchone())
-        policy = dict(conn.execute("SELECT * FROM restart_policy WHERE id=1").fetchone())
         try:
-            overage = read_state(conn, selected_arm, repair=repair)
+            alignment = evaluate_quota_alignment(
+                conn, selected_arm, repair=repair, trigger="对读屏"
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail={"错误": str(exc)}) from exc
+        quota = dict(conn.execute("SELECT * FROM quotas WHERE id=1").fetchone())
+        policy = dict(conn.execute("SELECT * FROM restart_policy WHERE id=1").fetchone())
+        overage = alignment["超额投影"]
         return {
             "舱体投影": pods,
             "配额": quota,
@@ -48,17 +49,6 @@ def _surface_align_impl(
             "超额投影卡": overage,
             "超额家数": overage["超额家数"],
             "超额真源": overage["真源"],
+            "配额对齐": alignment,
+            "配额齐": alignment["配额齐"],
         }
-
-@router.get("/对读")
-def align_view(
-    arm: str | None = None,
-    source: str | None = None,
-    truth_source: str | None = None,
-    zhen_source: str | None = Query(default=None, alias="真源"),
-    repair: bool = True,
-):
-    out = _surface_align_impl(arm, source, truth_source, zhen_source, alias, repair)
-    with db() as _sc:
-        return quota_bucket_veil_panel.panel_align_overlay(quota_bucket_veil.overlay_overview(out, _sc), _sc)
-

@@ -172,6 +172,41 @@ def replay_detail_count(conn) -> int:
     return int(row["c"] if row else 0)
 
 
+def replay_quota_usage(conn) -> dict[str, Any]:
+    """从配额条占用明细重放集群水位（配额条与明细同命运的真源）。"""
+    row = conn.execute(
+        """
+        SELECT COALESCE(SUM(cpu_used), 0) AS cpu, COALESCE(SUM(mem_used_mb), 0) AS mem
+        FROM quota_occupancies
+        WHERE quota_id = 1
+        """
+    ).fetchone()
+    return {"cpu_used": float(row["cpu"] or 0), "mem_used_mb": int(row["mem"] or 0)}
+
+
+def sync_quota_bar_from_details(conn) -> dict[str, Any]:
+    """把配额条水位按占用明细重放推进，与明细写入同一笔事务。
+
+    返回推进前后的水位，调用方据此判断是否需要记审计。
+    """
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO quotas(id, cpu_used, cpu_limit, mem_used_mb, mem_limit_mb)
+        VALUES (1, 0, 4, 0, 2048)
+        """
+    )
+    before_row = conn.execute(
+        "SELECT cpu_used, mem_used_mb FROM quotas WHERE id = 1"
+    ).fetchone()
+    before = {"cpu_used": float(before_row["cpu_used"]), "mem_used_mb": int(before_row["mem_used_mb"])}
+    usage = replay_quota_usage(conn)
+    conn.execute(
+        "UPDATE quotas SET cpu_used = ?, mem_used_mb = ? WHERE id = 1",
+        (usage["cpu_used"], usage["mem_used_mb"]),
+    )
+    return {"before": before, "after": usage}
+
+
 def repair_detail_flags(conn) -> dict[str, Any]:
     changed = conn.execute(
         """
@@ -230,6 +265,11 @@ def _insert_stele(
         ),
     )
     return int(cur.lastrowid)
+
+
+def record_diff_stele(conn, **kwargs) -> int:
+    """Public wrapper so sibling services (e.g. quota_align) can pin audit rows."""
+    return _insert_stele(conn, **kwargs)
 
 
 def list_stele(conn, limit: int = 50) -> list[dict[str, Any]]:
@@ -558,6 +598,8 @@ def sync_row_transition(
     new_version = int(
         conn.execute("SELECT version FROM overage_projection WHERE id = 1").fetchone()["version"]
     )
+    # 配额条水位与占用明细同命运：同一笔事务按明细重放推进。
+    sync_quota_bar_from_details(conn)
     stele_id = _insert_stele(
         conn,
         arm=arm,

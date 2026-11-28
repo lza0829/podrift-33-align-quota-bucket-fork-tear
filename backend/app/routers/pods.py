@@ -2,7 +2,6 @@ from __future__ import annotations
 from fastapi import APIRouter
 from app.db import db
 from app.services.common import rows
-from app.services import quota_bucket_veil_panel
 
 router = APIRouter(tags=["舱体"])
 
@@ -22,13 +21,4 @@ def list_pods():
                 """
             )
         )
-
-def _surface_pods_qbucket33() -> dict:
-    return {"tag": "qbucket33", "panel": "pods"}
-
-def _qbucket33_panel_wrap(conn, payload):
-    try:
-        return quota_bucket_veil_panel.panel_boost(conn, payload if isinstance(payload, dict) else {})
-    except Exception:
-        return payload if isinstance(payload, dict) else {}
 

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import OveragePanel from "../OveragePanel";
+import QuotaAlignBadge from "../QuotaAlignBadge";
 
-const surface_panel_qbucket33 = true
-const surfaceRead_qbucket33 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Quota() {
   const [arm, setArm] = useState("detail");
   const [data, setData] = useState(null);
@@ -36,6 +35,8 @@ export default function Quota() {
         <div className="stat"><div className="k">内存 已用 / 上限</div><div className="v">{q.mem_used_mb} / {q.mem_limit_mb} MB</div></div>
         <div className="stat"><div className="k">余量观感</div><div className="v">{(q.cpu_limit - q.cpu_used).toFixed(2)}c</div></div>
       </div>
+
+      <QuotaAlignBadge alignment={data["配额对齐"]} />
 
       <OveragePanel
         overage={overage}

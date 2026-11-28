@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import OveragePanel from "../OveragePanel";
+import QuotaAlignBadge from "../QuotaAlignBadge";
 
-const surface_panel_qbucket33 = true
-const surfaceRead_qbucket33 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Align() {
   const [arm, setArm] = useState("detail");
   const [data, setData] = useState(null);
@@ -29,6 +28,8 @@ export default function Align() {
         <h1>对读屏</h1>
         <p>启停结果、探针色、镜像拉取态同屏投影。超额家数只有一个权威读侧，真源可分两臂核验。</p>
       </div>
+
+      <QuotaAlignBadge alignment={data["配额对齐"]} />
 
       <OveragePanel
         overage={data["超额投影卡"]}

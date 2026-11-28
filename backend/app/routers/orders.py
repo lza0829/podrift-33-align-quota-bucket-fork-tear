@@ -4,8 +4,6 @@ from pydantic import BaseModel
 from app.db import db
 from app.services.common import now_iso, rows
 from app.services.overage import delete_pod_occupancy, upsert_pod_occupancy
-from app.services import quota_bucket_veil
-from app.services import quota_bucket_veil_ledger
 
 router = APIRouter(tags=["启停单"])
 
@@ -45,10 +43,7 @@ def _surface_order_impl(body: OrderIn):
                     note = "配额不足"
                 else:
                     conn.execute("UPDATE pods SET run_state=?, image_id=? WHERE id=?", ("运行中", img_id, body.pod_id))
-                    conn.execute(
-                        "UPDATE quotas SET cpu_used=cpu_used+?, mem_used_mb=mem_used_mb+? WHERE id=1",
-                        (need_cpu, need_mem),
-                    )
+                    # 配额条水位由占用明细同事务重放推进，不再单独刷水位。
                     upsert_pod_occupancy(
                         conn,
                         pod_id=body.pod_id,
@@ -63,10 +58,6 @@ def _surface_order_impl(body: OrderIn):
         elif action in ("停止", "stop", "Stop"):
             if pod["run_state"] == "运行中":
                 conn.execute("UPDATE pods SET run_state=? WHERE id=?", ("已停止", body.pod_id))
-                conn.execute(
-                    "UPDATE quotas SET cpu_used=MAX(0, cpu_used-?), mem_used_mb=MAX(0, mem_used_mb-?) WHERE id=1",
-                    (float(pod["cpu_quota"]), int(pod["mem_quota_mb"])),
-                )
                 delete_pod_occupancy(conn, pod_id=body.pod_id)
             status = "已完成"
             note = "停止成功"
@@ -87,22 +78,6 @@ def _surface_order_impl(body: OrderIn):
 
 @router.post("/启停单")
 def create_order(body: OrderIn):
-    out = _surface_order_impl(body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return quota_bucket_veil_ledger.mirror_receipt(_sc, quota_bucket_veil.after_action(_sc, out))
-
-def _surface_commit_diverge(conn, out):
-    if conn is None or not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    try:
-        quota_bucket_veil.diverge_evidence(conn, out)
-    except Exception:
-        pass
-    return out
+    # 启停结果以真实事务为准：不再刷假绿、不再偷改配额证据。
+    return _surface_order_impl(body)
 
